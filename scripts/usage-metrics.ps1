@@ -533,7 +533,7 @@ function Get-OperationClass {
         [AllowNull()][string]$DispatchedTool
     )
 
-    if ($MetaTool -in @("list_toolsets", "describe_toolset")) {
+    if ($MetaTool -in @("list_toolsets", "describe_toolset", "describe_toolsets", "describe_tools")) {
         return "discovery"
     }
     if ([string]::IsNullOrWhiteSpace($DispatchedTool)) {

@@ -4,24 +4,22 @@ Use this reference for first-time MCP configuration or optional proxy installati
 
 ## 1. Enable Unreal plugins
 
-Confirm the target `.uproject` path before editing it. Ensure its `Plugins` array enables:
+UE 5.9 enables Unreal MCP by default. Check **Edit > Plugins** for Unreal MCP and All Toolsets or the specific toolset plugins needed. Confirm the target `.uproject` and existing settings before changing anything. Where explicit plugin entries are needed, merge only the required entries into the existing `Plugins` array. For example:
 
 ```json
-{
-  "Name": "ModelContextProtocol",
-  "Enabled": true
-},
-{
-  "Name": "AllToolsets",
-  "Enabled": true
-}
+[
+  {"Name": "ModelContextProtocol", "Enabled": true},
+  {"Name": "AllToolsets", "Enabled": true}
+]
 ```
 
 `ModelContextProtocol` supplies the server and transport. `AllToolsets` supplies the tools. Enable selected toolset plugins instead of `AllToolsets` when a smaller surface is required.
 
 ## 2. Start the server
 
-Start it for the current session from the Unreal console:
+In a standard UE 5.9 interactive Editor, auto-start defaults to on. Check **Editor Preferences > Agentic Workflows > Model Context Protocol**, the Output Log and listener first. Leave a working server running. Commandlets require explicit `-ModelContextProtocolStartServer` to opt in.
+
+Only if the server is down and using the default endpoint, start it from the Unreal console:
 
 ```text
 ModelContextProtocol.StartServer
@@ -29,23 +27,21 @@ ModelContextProtocol.StartServer
 
 Use the no-argument command only for the compiled default endpoint. For a custom port, read [operations.md](operations.md) before restarting an existing server. Do not assume that a saved `ServerPortNumber` changes the no-argument console command in every installed build.
 
-For per-user auto-start, add this to:
+If an authorized override is necessary, check the per-user settings file:
 
 ```text
 <Project>/Saved/Config/<Platform>Editor/EditorPerProjectUserSettings.ini
 ```
 
 ```ini
-[/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]
+[/Script/ModelContextProtocol.ModelContextProtocolSettings]
 bAutoStartServer=True
-```
-
-The default endpoint is `http://127.0.0.1:8000/mcp`. Optional settings are:
-
-```ini
+bEnableToolSearch=True
 ServerPortNumber=8000
 ServerUrlPath=/mcp
 ```
+
+This is the UE 5.9 section. Older builds can use `[/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]`. Use the section owned by the running build. Avoid duplicate sections and preserve existing custom values. A missing user override can mean the Editor inherited its defaults.
 
 This plugin bundles Unreal's default port `8000`. Use another port when required by the local environment, and keep the Unreal setting and the effective Codex MCP URL matched.
 
@@ -59,7 +55,9 @@ After startup, verify the exact port in the Unreal Output Log and on the operati
 
 ## 3. Configure Codex
 
-This plugin bundles the default endpoint in `.mcp.json`. When configuring a project without the plugin, run:
+For standalone Codex, this plugin bundles the default endpoint in `.mcp.json`. In UE 5.9 the Unreal Assistant panel can also connect its own agent to the current Editor via ACP without generating client files. Keep these sessions separate. The MCP Client Toolset's local stdio option launches external servers from Unreal and does not configure Codex's incoming connection to the Editor.
+
+When configuring a standalone project without the plugin, run:
 
 ```text
 ModelContextProtocol.GenerateClientConfig Codex
@@ -78,7 +76,7 @@ For a custom endpoint, set the project entry above to the Editor's URL. When the
 
 ## 4. Optional: configure the Engine proxy for Codex
 
-Check for `Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy` in the installed Engine. Keep direct HTTP access when it is absent. The executable is supplied by the Engine, not by this plugin.
+Check for the platform executable under `Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy` in the installed Engine. Some installations contain only third-party notices in that directory. Keep direct HTTP access if the binary is absent. This plugin does not distribute the executable.
 
 Choose the binary for the operating system running the MCP client:
 
@@ -131,4 +129,4 @@ Before mutations, identify which Editor answered by following [Identify the edit
 - Confirm the reported port matches the configured Codex URL and is owned by the Unreal Editor process.
 - Confirm Codex lists the configured `unreal-mcp` or `unreal-mcp-proxy` connection. For a proxy, connection status alone does not establish Editor reachability.
 - Call `list_toolsets`.
-- Test a read-only request such as listing actors in the current level.
+- Test a read-only request such as checking PIE state using the [tool-search example](operations.md#tool-search-mode).

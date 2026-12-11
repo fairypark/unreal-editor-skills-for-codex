@@ -13,12 +13,15 @@ For a task that creates, rebuilds, dresses, or materially changes a level, world
 
 ## Discover and dispatch
 
-1. Identify the likely toolset from the request.
-2. Call `list_toolsets` when the domain is unclear. Otherwise call `describe_toolset` directly for the likely toolset.
-3. Read the returned schemas and invoke the selected operation through `call_tool` with `toolset_name`, `tool_name`, and a matching `arguments` object.
-4. Read the complete result before continuing. Treat anything other than explicit success as a stop condition.
+Inspect the current connection's tools. Codex may prefix names. With UE 5.9 tool search enabled:
 
-The Codex host may namespace MCP tool names. Search for the three meta-tools rather than assuming an exact host prefix.
+1. Call `list_toolsets` and keep the exact names, including module or Python package prefixes.
+2. Pass a narrow `toolset_names` array to `describe_toolsets`. Its default summaries omit schemas.
+3. Pass the returned full names in `tool_names` to `describe_tools`, or request `include_schemas: true` in step 2. Check each requested entry and the `errors` map even on transport success. Stop on missing or failed lookups.
+4. Check the schema, access mode and actual effects. Dispatch via `call_tool` with the exact `toolset_name`, operation `tool_name` and schema-matching `arguments`. For a top-level tool omit `toolset_name`. See the [read-only example and older servers](references/operations.md#tool-search-mode).
+5. Wait for the final result. Progress, a partial response or a timeout cannot establish success. Check the operation's status and verify state before continuing or retrying a change.
+
+If only singular `describe_toolset` is advertised, follow that legacy schema and inspect its returned tools before dispatch. When tool search is disabled, inspect the directly exposed schemas. Keep the mutation checks below in force.
 
 The connection may appear as `unreal-mcp-proxy` when the Engine's optional proxy is installed. It retains Unreal's native discovery and dispatch tools; use the configured connection rather than adding a duplicate direct HTTP server.
 
@@ -41,9 +44,9 @@ For a STDIO proxy, the HTTP preflight script does not establish proxy readiness.
 - Save the affected level and assets before bulk changes and again after success.
 - Create a source-control checkpoint before multi-asset or difficult-to-undo operations.
 - MCP accepts concurrent requests and synchronizes dispatch; asynchronous tools can overlap, and request order does not guarantee execution or completion order. Serialize dependent calls and mutations affecting the same asset or Editor state. Keep game-thread MCP calls sequential under this project's policy. Use parallel calls only for independent work when the tools explicitly support safe overlap and applicable project instructions permit it. Multiple agents sharing an Editor must coordinate conflicting changes.
-- Wait for C++ and shader compilation to finish. Use `LiveCodingToolset.CompileLiveCoding` for in-editor C++ recompilation and wait for its final result.
+- Wait for C++ and shader compilation to finish. Use the discovered `CompileLiveCoding` tool for supported function-body changes. New reflected functions need a full build and Editor restart. Preserve work and obtain authorization before interrupting the session.
 - Check Blueprint, widget, material, and asset operation statuses even when no transport exception occurred.
-- Check whether PIE is running when Editor-only asset operations behave unexpectedly; stop PIE before retrying.
+- Check PIE state before Editor-only operations. Leave existing play sessions running and defer incompatible operations until play ends or the user authorizes stopping it.
 - Treat programmatic in-editor Python execution as privileged arbitrary code.
 
 ## Route isolated building placement through grounding
@@ -74,13 +77,13 @@ When another workflow downloads or adds Fab or other marketplace content:
 
 ## Load project-specific Unreal skills
 
-For unfamiliar project work, discover project-registered Unreal Agent Skills through `AgentSkillToolset`:
+For unfamiliar project work, discover the live Agent Skill toolset (for example, `ToolsetRegistry.AgentSkillToolset` on UE 5.9):
 
 1. Invoke `ListSkills` through `call_tool`.
-2. Load relevant instructions with `GetSkills`.
+2. Pass the exact returned keys to `GetSkills`, including any Markdown skills under `/Skills/`. Verify each requested key has instructions.
 3. Follow relevant project instructions before generic defaults.
 
-These in-editor Unreal Agent Skills are distinct from Codex `SKILL.md` files.
+Unreal and Codex discover skills separately even when both use `SKILL.md`. Check the source and scope of project instructions before applying them.
 
 ## References
 

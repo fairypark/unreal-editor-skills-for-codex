@@ -17,10 +17,11 @@ Package durable project knowledge that an agent cannot infer from tool schemas, 
 
 ## Choose the implementation path
 
-1. Invoke `AgentSkillToolset.ListSkills` and inspect relevant existing skills with `GetSkills`.
+1. Follow `$unreal-mcp` discovery. Find the Agent Skill tools (UE 5.9 example `ToolsetRegistry.AgentSkillToolset`). Call `ListSkills` and inspect relevant existing skills with `GetSkills` using their exact returned keys.
 2. Reuse or update an existing skill when it already covers the workflow.
 3. Choose:
-   - a Python `UAgentSkill` subclass when the skill belongs to a version-controlled code plugin;
+   - a Markdown folder for source-controlled instructions in a UE 5.9 project or enabled Unreal plugin
+   - a Python `UAgentSkill` subclass when the skill belongs to a version-controlled code plugin
    - a Content Browser UAsset when the skill is project-specific and does not belong in a plugin.
 
 ## Write the two fields
@@ -29,6 +30,21 @@ Package durable project knowledge that an agent cannot infer from tool schemas, 
 - **Instructions:** the essential guidance loaded when the skill activates.
 
 Assume the runtime agent discovers tools dynamically. Describe workflow and constraints rather than a fixed tool inventory.
+
+## Markdown skill in UE 5.9
+
+Use `<Project>/Skills/<name>/SKILL.md` or `<Plugin>/Skills/<name>/SKILL.md` in an enabled Unreal plugin. Keep the folder name stable. The registry key follows the folder path, for example `/Skills/Project/review-imports`. Engine-provided skills can also appear in the list. Leave Engine files untouched. Codex plugin installation and Unreal project discovery are separate.
+
+```markdown
+---
+name: review-imports
+description: Check the project's staging rules before promoting an imported prop.
+---
+Inspect dependencies and collision in the staging folder. Record the review
+in [the import checklist](checklist.md) before moving the asset.
+```
+
+Keep any linked files alongside the instructions and verify relative links resolve. Edit Markdown at its source. Reserve `CreateSkill` and `UpdateSkill` for UAssets.
 
 ## Python skill
 
@@ -54,9 +70,9 @@ Place skill files in the plugin package's existing `skills/` area, import them f
 
 Use `AgentSkillToolset` through `$unreal-mcp`:
 
-- Create with `CreateSkill`, providing `FolderPath`, PascalCase `AssetName`, `Description`, and `FAgentSkillDetails.Instructions`.
-- Update with `UpdateSkill`, providing the full `SkillPath`, revised `Description`, and revised details.
+- Follow the live input casing. On UE 5.9, `CreateSkill` takes `folderPath`, a PascalCase `assetName`, `description` and `details` with the instructions.
+- For `UpdateSkill`, provide the full `skillPath`, revised `description` and `details`.
 
 ## Verify
 
-Load the final skill with `GetSkills` and read its description and instructions together. Confirm that the description is sufficient for correct activation and that the instructions teach durable project knowledge without wasting context.
+Repeat `ListSkills` to confirm the expected key and description. Pass the key in `skillPaths` to `GetSkills` on UE 5.9 and verify that the response includes that key and the intended instructions. Report missing entries or stale content before handing off.
