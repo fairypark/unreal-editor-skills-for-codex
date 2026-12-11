@@ -3,7 +3,8 @@
 ## Structure
 
 - Derive one toolset class per file pair from `UToolsetDefinition`.
-- Mark exposed static functions with `UFUNCTION(meta = (AICallable))`.
+- Mark exposed Editor functions with `AICallable` and set `AIAccessMode` on UE 5.9. Use `Read`, `Write` or `Execute` according to the real behavior.
+- Keep Editor utilities out of cooked builds. Only use `AIRuntimeCallable` for explicitly requested runtime support after reviewing the packaged manifest and testing the exposed operations. Runtime tools can modify game state.
 - Leave private helpers without `AICallable`.
 - Use reflected Unreal types for parameters, returns, and schema structs.
 - Register and unregister the toolset class with `UToolsetRegistry` during module startup and shutdown, following the surrounding plugin pattern.
@@ -19,14 +20,14 @@ struct FMyThingInfo
     float Thinginess = 0.0f;
 };
 
-UCLASS(BlueprintType, MinimalAPI)
+UCLASS(BlueprintType, Hidden, MinimalAPI)
 class UMyToolset : public UToolsetDefinition
 {
     GENERATED_BODY()
 
 public:
     /** Returns matching things, or an empty array when none match. */
-    UFUNCTION(meta = (AICallable), Category = "MyToolset")
+    UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MyToolset")
     static TArray<UMyThing*> FindThings(const FString& NamePattern);
 };
 ```

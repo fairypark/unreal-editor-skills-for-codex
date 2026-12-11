@@ -18,6 +18,47 @@ PREFLIGHT = (
 
 
 class UnrealMcpRecoveryPolicyTests(unittest.TestCase):
+    def test_59_discovery_example_uses_qualified_names_and_matching_schema(self):
+        block = OPERATIONS.split("## Tool-search mode", 1)[1].split("```text", 1)[1].split("```", 1)[0]
+        requests = {}
+        for line in block.strip().splitlines():
+            method, payload = line.split(" ", 1)
+            requests[method] = json.loads(payload)
+        self.assertEqual(["describe_toolsets", "describe_tools", "call_tool"], list(requests))
+        call = requests["call_tool"]
+        self.assertEqual([call["toolset_name"]], requests["describe_toolsets"]["toolset_names"])
+        self.assertEqual(
+            [call["toolset_name"] + "." + call["tool_name"]],
+            requests["describe_tools"]["tool_names"],
+        )
+        self.assertEqual("IsPIERunning", call["tool_name"])
+        self.assertEqual({}, call["arguments"])
+        for term in ("`describe_toolset`", "include_schemas", "errors", "final result"):
+            self.assertIn(term, SKILL)
+        for term in ("text/event-stream", "isError", "readOnlyHint"):
+            self.assertIn(term, OPERATIONS)
+
+    def test_setup_matches_preflight_sections(self):
+        for section in ("ModelContextProtocol", "ModelContextProtocolEngine"):
+            name = f"/Script/{section}.ModelContextProtocolSettings"
+            self.assertIn(name, PREFLIGHT)
+            self.assertIn(f"[{name}]", SETUP)
+        self.assertIn("Commandlets", SETUP)
+
+    def test_59_authoring_references(self):
+        refs = ROOT / "skills/create-toolset/references"
+        cpp = (refs / "cpp-toolsets.md").read_text(encoding="utf-8")
+        python = (refs / "python-toolsets.md").read_text(encoding="utf-8")
+        testing = (refs / "testing.md").read_text(encoding="utf-8")
+        agent = (ROOT / "skills/unreal-skill/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn('AIAccessMode = "Read"', cpp)
+        self.assertIn("AIRuntimeCallable", cpp)
+        self.assertIn("mode=unreal.ToolAccessMode.READ", python)
+        self.assertIn("bForceRediscover", testing)
+        self.assertIn("ModelContextProtocol.RefreshTools", testing)
+        for term in ("<Project>/Skills/", "<Plugin>/Skills/", "skillPaths", "GetSkills"):
+            self.assertIn(term, agent)
+
     def test_public_bundle_uses_documented_engine_endpoint(self):
         manifest = json.loads((ROOT / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
         bundled = json.loads((ROOT / manifest["mcpServers"]).read_text(encoding="utf-8"))

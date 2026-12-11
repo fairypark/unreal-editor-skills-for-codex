@@ -40,6 +40,7 @@ class UnrealMcpEndpointPreflightTests(unittest.TestCase):
             / "EditorPerProjectUserSettings.ini"
         )
         ini.parent.mkdir(parents=True)
+        self.ini = ini
         ini.write_text(
             "[/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]\n"
             "ServerUrlPath=/mcp\n"
@@ -89,6 +90,8 @@ class UnrealMcpEndpointPreflightTests(unittest.TestCase):
         self.assertEqual("PENDING_LIST_TOOLSETS", result["mutation_gate"])
         self.assertEqual(4242, result["listener_owner"]["pid"])
         self.assertTrue(result["unreal_settings"]["config_path"].endswith(".ini"))
+        self.assertEqual(MODULE.LEGACY_SETTINGS_SECTION, result["unreal_settings"]["section"])
+        self.assertIsNone(result["unreal_log"]["start_path"])
         self.assertEqual("/mcp", result["unreal_settings"]["path"])
         self.assertIn("list_toolsets", result["next_required_check"])
 
@@ -108,6 +111,66 @@ class UnrealMcpEndpointPreflightTests(unittest.TestCase):
         result = self.inspect()
         self.assertEqual("FAIL", result["runtime_endpoint_verdict"])
         self.assertTrue(any("does not match client port" in item for item in result["errors"]))
+
+    def test_59_settings_and_path_with_another_http_service(self):
+        self.ini.write_text(
+            "[/Script/ModelContextProtocol.ModelContextProtocolSettings]\n"
+            "ServerPortNumber=8008\nServerUrlPath=/mcp\n"
+            "[Other]\nServerPortNumber=9999\nbAutoStartServer=False\n"
+        )
+        self.log.write_text(
+            "LogHttpListener: Created new HttpListener on 127.0.0.1:8008\n"
+            "LogModelContextProtocol: Starting MCP server on port 8008 at URL path '/mcp'\n"
+            "LogHttpListener: Created new HttpListener on 127.0.0.1:9010\n"
+        )
+        result = self.inspect()
+        self.assertEqual("PASS", result["runtime_endpoint_verdict"])
+        self.assertEqual("PENDING_LIST_TOOLSETS", result["mutation_gate"])
+        self.assertEqual("/mcp", result["unreal_log"]["start_path"])
+        self.assertTrue(result["unreal_settings"]["auto_start"])
+        self.assertTrue(result["unreal_settings"]["tool_search"])
+        self.assertFalse(result["warnings"])
+
+    def test_59_settings_win_over_stale_legacy_keys_in_either_order(self):
+        legacy = self.ini.read_text().replace("8008", "8000").replace("/mcp", "/old")
+        current = (
+            f"[{MODULE.SETTINGS_SECTION}]\nServerPortNumber=8008\n"
+            "bAutoStartServer=False\nbEnableToolSearch=False\n"
+        )
+        for contents in (legacy + current, current + legacy):
+            self.ini.write_text(contents)
+            settings = self.inspect()["unreal_settings"]
+            self.assertEqual(8008, settings["port"])
+            self.assertEqual("/mcp", settings["path"])
+            self.assertFalse(settings["auto_start"])
+            self.assertFalse(settings["tool_search"])
+
+    def test_latest_start_path_and_listener_host_must_match(self):
+        startup = self.log.read_text()
+        self.log.write_text(startup + "Starting MCP server on port 8008 at URL path '/different'\n")
+        result = self.inspect()
+        self.assertEqual("BLOCKED", result["mutation_gate"])
+        self.assertTrue(any("URL path /different" in item for item in result["errors"]))
+        self.log.write_text(startup.replace("127.0.0.1", "127.0.0.2"))
+        self.assertEqual("BLOCKED", self.inspect()["mutation_gate"])
+
+    def test_inherited_defaults_need_matching_runtime_evidence(self):
+        self.ini.unlink()
+        self.client.write_bytes(self.bundled.read_bytes())
+        startup = self.log.read_text().replace("8008", "8000")
+        listener = self.netstat.replace("8008", "8000")
+        self.log.write_text(startup)
+        self.assertEqual("BLOCKED", self.inspect(netstat_text=listener)["mutation_gate"])
+        self.log.write_text(startup.replace("8000 (", "8000 at URL path '/mcp' ("))
+        self.assertEqual("PASS", self.inspect(netstat_text=listener)["runtime_endpoint_verdict"])
+        self.assertEqual("BLOCKED", self.inspect(netstat_text="")["mutation_gate"])
+        self.log.write_text(self.log.read_text() + "LogInit: Command Line: -log\n")
+        self.assertEqual("BLOCKED", self.inspect(netstat_text=listener)["mutation_gate"])
+
+    def test_missing_user_settings_cannot_infer_an_arbitrary_custom_port(self):
+        self.ini.unlink()
+        self.log.write_text(self.log.read_text().replace("8008 (", "8008 at URL path '/mcp' ("))
+        self.assertEqual("BLOCKED", self.inspect()["mutation_gate"])
 
     def test_wrong_latest_log_port_blocks(self):
         self.log.write_text(

@@ -20,7 +20,7 @@ Treat these as three independent facts that must agree:
 
 Do not infer the live port from configuration alone. Verify the Unreal Output Log and the operating-system listener before reporting recovery.
 
-The no-argument `ModelContextProtocol.StartServer` command can use the plugin's compiled default port instead of a saved custom-port setting. Never use it to restart a working custom-port server. A message such as “already running on port 8008, stopping first” followed by “starting on port 8000” is a failed recovery, not a harmless warning.
+UE 5.9 uses the configured port and URL path when `ModelContextProtocol.StartServer` runs without arguments. Older builds can use the compiled default port. Never use it to restart a working custom-port server. A message such as “already running on port 8100, stopping first” followed by “starting on port 8000” indicates a failed recovery.
 
 ## Recover a custom-port connection
 
@@ -35,7 +35,7 @@ The no-argument `ModelContextProtocol.StartServer` command can use the plugin's 
    ```
 
 6. Require all of the following before resuming mutations:
-   - the process command line or startup configuration names the intended port;
+   - the launch arguments, settings or verified Engine defaults select the intended port;
    - the Unreal Output Log reports that exact port;
    - the operating system shows a listener on that port owned by Unreal Editor;
    - a newly initialized Codex task can call `list_toolsets`.
@@ -64,7 +64,7 @@ The script compares the selected Codex HTTP URL, the per-user Unreal MCP
 settings, the latest project log, the active TCP listener, and its owning
 process. A `-ModelContextProtocolPort=<port>` recorded on the latest launch's
 command line takes precedence over the saved port. The preflight still checks
-the startup and listener messages for that port. Treat a nonzero exit or `runtime_endpoint_verdict: FAIL` as a hard
+the startup and listener messages for that port. It prefers the UE 5.9 user section over the legacy section and checks the logged URL path when present. Without a user section, a path-bearing startup message allows checking the stock `8000/mcp` defaults or an explicit launch port. A custom path still requires matching settings. Treat a nonzero exit or `runtime_endpoint_verdict: FAIL` as a hard
 stop. Do not restart the server merely because the preflight failed; resolve
 the reported mismatch by evidence.
 
@@ -75,14 +75,23 @@ not claim that the current task acquired MCP tools.
 
 ## Tool-search mode
 
-Tool search is enabled by default and exposes only `list_toolsets`, `describe_toolset`, and `call_tool`. To expose every tool schema up front, set:
+UE 5.9 enables tool search by default. For a read-only PIE check, first call `list_toolsets` and use the returned names. If the following names are present, send each request separately in order. These lines show the meta-tool followed by its input.
 
-```ini
-[/Script/ModelContextProtocolEngine.ModelContextProtocolSettings]
-bEnableToolSearch=False
+```text
+describe_toolsets {"toolset_names":["EditorToolset.EditorAppToolset"]}
+describe_tools {"tool_names":["EditorToolset.EditorAppToolset.IsPIERunning"]}
+call_tool {"toolset_name":"EditorToolset.EditorAppToolset","tool_name":"IsPIERunning","arguments":{}}
 ```
 
-Keep the default enabled for ordinary Codex use because it reduces initial context.
+Inspect `toolsets` or `tools` and per-name `errors` after each description. Use `include_schemas: true` on `describe_toolsets` only when the whole set is needed. Check `annotations.accessMode`, `readOnlyHint`, the operation description and its arguments before choosing a read-only check. A valid boolean `returnValue: false` here means PIE is inactive. An Editor-only query rejected during PIE does not establish a connection failure.
+
+On older servers with `describe_toolset`, use the advertised singular arguments and schemas. If `bEnableToolSearch=False`, the client may see direct schemas. For this plugin's mutation workflow, restore tool search with permission and repeat the normal gate if `list_toolsets` is unavailable.
+
+UE 5.9 can stream `tools/call` progress when a client accepts `text/event-stream` and sends a progress token. Wait for the matching final JSON-RPC result or error. Check MCP `isError` and domain failures. If disconnected, inspect state before retrying to prevent duplicate edits.
+
+### Finding UE 5.9 capabilities
+
+Discover by task. Check which plugins are active before assuming a tool is missing. Search for World Partition and Data Layers for streaming, NavMesh for navigation, Widget Finder and Input for UI diagnosis, and Perf for CPU or GPU data. Unreal Insights has a separate MCP server. Keep live trace control, repository writes, Fab downloads, license acceptance and billable generation within explicit task authorization. See Epic's [UE 5.9 release notes](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-release-notes) and [Unreal MCP reference](https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor).
 
 ## Proxy recovery
 
@@ -116,7 +125,7 @@ MCP accepts concurrent requests and handles dispatch synchronization. Asynchrono
 | Several Editors may be running | Give each workspace a fixed, unique port and use **Identify the editor** to compare the returned project or process identity before mutations. |
 | Output Log switches from a custom port to the default | Treat recovery as failed. Save, close cleanly, and relaunch with explicit `-ModelContextProtocolStartServer -ModelContextProtocolPort=<port>` arguments. |
 | Listener is healthy but tools remain absent | Start a new Codex task so the MCP client and tool inventory initialize again. |
-| Expected toolset missing | Run `ModelContextProtocol.RefreshTools`; then verify the corresponding Unreal plugin is enabled. |
-| Calls hang or fail | Wait for compilation or level loading; stop PIE when using Editor-only tools. |
+| Expected toolset missing | Check plugin enablement and registration. After authorized changes run `ModelContextProtocol.RefreshTools`, reconnect as needed and recheck the schema. |
+| Calls hang or fail | Wait for compilation or level loading. Check PIE state and defer Editor-only calls during active play. Preserve user-owned sessions. |
 | Docked context is empty | Dock the Codex surface inside a supported asset editor before querying docked context. |
 | Concurrent calls produce conflicting results | Serialize dependent calls and mutations affecting the same state. Keep game-thread calls sequential; permit independent overlap only when tool support and project instructions allow it. |

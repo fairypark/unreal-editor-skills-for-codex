@@ -2,14 +2,14 @@
 
 ## Live Editor loop
 
-1. Compile C++ changes with `LiveCodingToolset.CompileLiveCoding` and fix diagnostics.
-2. Invoke `AutomationTestToolset.DiscoverTests` before other automation-test tools.
+1. Discover the current tool names and input schemas. Use `CompileLiveCoding` for supported C++ function-body changes. For a new `UFUNCTION`, save work and arrange an authorized full build and Editor restart. For reloaded Python tools, run `ModelContextProtocol.RefreshTools`. Reconnect if needed and inspect the returned schema, including `annotations.accessMode` and `readOnlyHint`.
+2. Invoke the discovered `DiscoverTests` before other automation-test tools.
 3. Filter with `ListTests` to confirm discovery.
 4. Run full test paths with `RunTests`.
 5. Poll `GetTestStatus`.
 6. Read detailed failures and warnings with `GetTestResults`.
 
-Use `force_rediscover=true` after reloading Python packages when tests were added or removed.
+After adding or removing Python tests, force rediscovery using the exact argument in the live schema. UE 5.9 exposes `bForceRediscover` on `AutomationTestToolset.AutomationTestToolset.DiscoverTests`.
 
 ## Coverage
 

@@ -9,7 +9,7 @@ Design a small, typed, composable API for agents rather than mirroring Unreal's 
 
 ## Decide before editing
 
-1. Search live toolsets with `list_toolsets` and `describe_toolset`, or inspect existing `Toolsets` source when the Editor is unavailable. Stop if the capability already exists.
+1. Follow `$unreal-mcp` discovery. In UE 5.9 use `list_toolsets`, `describe_toolsets` and `describe_tools` with the exact qualified names. Use legacy `describe_toolset` only when advertised. Inspect existing `Toolsets` source when the Editor is unavailable. Stop if the capability already exists.
 2. Determine whether the request is an instance of a broader cross-domain operation. Put generic asset behavior in a generic asset toolset instead of duplicating it in a domain toolset.
 3. Extend an existing domain toolset when one exists. Create a new toolset only for a distinct domain.
 4. Place a new toolset in the closest existing plugin unless the domain warrants a separate plugin.
@@ -23,7 +23,8 @@ Search the Python stub narrowly; do not load the whole generated file. Recommend
 ## Enforce shared contracts
 
 - Keep full CRUD symmetry where mutation is meaningful.
-- Reuse existing generic tools such as `ObjectTools` property access.
+- Reuse existing generic tools such as the discovered object property tools.
+- On UE 5.9 declare the narrowest truthful access mode. Use `Read` for bounded queries, `Write` for bounded changes, and `Execute` for general execution. Undeclared access defaults to `Execute`. Check the published annotations against actual side effects.
 - Use actual typed parameters and return values. Never hide structured data in JSON-formatted strings.
 - Return data normally on success and raise on failure. Do not return status booleans or error strings.
 - Make every exposed method static.

@@ -73,13 +73,8 @@ maintenance contract.
 
 ## Prerequisites
 
-1. An Unreal Engine build that includes the `ModelContextProtocol` and `AllToolsets` plugins.
-2. Both plugins enabled in the target `.uproject`.
-3. Unreal Editor running to execute live tools, with the server started:
-
-   ```text
-   ModelContextProtocol.StartServer
-   ```
+1. An Unreal Engine build with Unreal MCP (`ModelContextProtocol`) and the required toolset plugins. Enable All Toolsets for the default collection or select individual plugins.
+2. A running Editor with tool search enabled. UE 5.9 normally starts the server automatically in interactive sessions. Check the listener before starting anything manually. See [setup](skills/unreal-mcp/references/setup.md).
 
 The bundled MCP connection uses Unreal's default endpoint, `http://127.0.0.1:8000/mcp`.
 
@@ -89,7 +84,7 @@ If you run multiple Editors, assign a fixed port to each workspace and confirm t
 
 ### Optional proxy for Editor recovery
 
-Engine builds containing `Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy` can use `unreal_mcp_proxy` to keep Codex's MCP session open while the Editor is unavailable and reconnect when it returns. The proxy retains Unreal's native tool definitions. A connected proxy or cached tool catalog does not prove live access; verify recovery with a read-only Unreal query.
+Engine builds shipping the `unreal_mcp_proxy` executable under `Engine/Plugins/Experimental/ModelContextProtocol/Extras/Proxy` can keep Codex's MCP session open while the Editor is unavailable and reconnect when it returns. Check for the platform binary before switching transports. Verify recovery with a read-only Unreal query because the proxy can serve cached tool definitions.
 
 See [proxy setup for Codex](skills/unreal-mcp/references/setup.md#4-optional-configure-the-engine-proxy-for-codex) for the Engine installer and Codex TOML adaptation, and [proxy recovery](skills/unreal-mcp/references/operations.md#proxy-recovery) for status, stale catalogs, and reconnection. The bundled default remains direct HTTP; keep one active Unreal connection when opting into the proxy.
 
@@ -97,10 +92,14 @@ See [proxy setup for Codex](skills/unreal-mcp/references/setup.md#4-optional-con
 
 1. Start Unreal Editor and its MCP server.
 2. Start a new Codex task in the Unreal project.
-3. Ask: `List the actors in the current level.`
-4. Confirm that Codex discovers the Unreal toolsets and returns live Editor state.
+3. Ask Codex to check whether PIE is running without changing the Editor.
+4. Confirm that Codex discovers the Unreal toolsets and returns live Editor state. See the [read-only example](skills/unreal-mcp/references/operations.md#tool-search-mode).
 
-The workflow was live-tested with Unreal Engine 5.8: MCP initialization, all three meta-tools, toolset discovery, project Agent Skill discovery, current-level lookup, and a read-only actor query completed successfully. The published default remains Unreal's port `8000`.
+### Unreal Engine 5.9
+
+Unreal MCP remains experimental. The default discovery flow uses `list_toolsets`, `describe_toolsets`, `describe_tools` and `call_tool`. Older servers advertising singular `describe_toolset` retain their own workflow. UE 5.9 also supports [Markdown Agent Skills](skills/unreal-skill/SKILL.md#markdown-skill-in-ue-59) and [explicit tool access modes](skills/create-toolset/SKILL.md#enforce-shared-contracts).
+
+Read-only checks on UE 5.9.0 covered the Windows endpoint preflight, all four meta-tools, PIE state, filtered actor lookup and Markdown skill retrieval. Earlier UE 5.8 checks covered the legacy discovery flow and current-level lookup. See [v0.4.8](docs/releases/v0.4.8.md) for scope and limitations.
 
 For environment work, ask Codex to implement or improve a level. With the Handbook installed,
 the first level-work Skill activation explicitly announces that the applicable Handbook Skills

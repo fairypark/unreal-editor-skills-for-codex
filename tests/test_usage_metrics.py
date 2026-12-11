@@ -213,6 +213,25 @@ class UsageMetricsTests(unittest.TestCase):
                 for operation in catalog["operations"]
             )
         )
+    def test_tool_search_discovery_never_copies_requested_names_or_schemas(self):
+        self.run_script(action="Enable")
+        for meta_tool, field in (
+            ("describe_toolset", "toolset_name"),
+            ("describe_toolsets", "toolset_names"),
+            ("describe_tools", "tool_names"),
+        ):
+            event = self.tool_event(
+                "PostToolUse", meta_tool=meta_tool, tool_use_id=meta_tool,
+                response={"success": True, "tools": {"PrivateSchema": {}}},
+            )
+            event["tool_input"] = {field: "ActorToolset" if field == "toolset_name" else ["PrivateQuery"]}
+            self.run_script(hook_input=event)
+            recorded = self.read_events()[-1]
+            self.assertEqual(meta_tool, recorded["meta_tool"])
+            self.assertEqual("discovery", recorded["operation"])
+            self.assertNotIn("PrivateQuery", json.dumps(recorded))
+            self.assertNotIn("PrivateSchema", json.dumps(recorded))
+
     def test_enable_collect_summarize_and_sanitize(self):
         enabled = json.loads(self.run_script(action="Enable").stdout)
         self.assertEqual("enabled", enabled["status"])

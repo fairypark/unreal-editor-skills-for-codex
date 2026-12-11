@@ -14,8 +14,11 @@ from typing import Callable
 from urllib.parse import urlparse
 
 
-SETTINGS_SECTION = "/Script/ModelContextProtocolEngine.ModelContextProtocolSettings"
-START_RE = re.compile(r"Starting MCP server on port\s+(\d+)", re.IGNORECASE)
+SETTINGS_SECTION = "/Script/ModelContextProtocol.ModelContextProtocolSettings"
+LEGACY_SETTINGS_SECTION = "/Script/ModelContextProtocolEngine.ModelContextProtocolSettings"
+START_RE = re.compile(
+    r"Starting MCP server on port\s+(\d+)(?: at URL path '([^'\r\n]*)')?", re.IGNORECASE
+)
 COMMAND_LINE_RE = re.compile(r"LogInit:\s*Command Line:\s*([^\r\n]*)", re.IGNORECASE)
 PORT_ARG_RE = re.compile(r'(?:^|\s)"?-ModelContextProtocolPort=(\d+)"?(?=\s|$)', re.IGNORECASE)
 LISTENER_LOG_RE = re.compile(
@@ -90,26 +93,32 @@ def _read_direct_url(path: Path, server_name: str) -> str | None:
 
 
 def _parse_unreal_settings(path: Path) -> dict[str, object]:
-    text = _read_text(path)
-    section_pattern = re.compile(
-        rf"(?ms)^\[{re.escape(SETTINGS_SECTION)}\]\s*(.*?)(?=^\[|\Z)"
-    )
-    match = section_pattern.search(text)
-    if not match:
+    # Upgraded projects can retain the old section. Never mix its keys into the new one.
+    sections: dict[str, dict[str, str]] = {}
+    current = None
+    for raw_line in _read_text(path).splitlines():
+        line = raw_line.strip()
+        if line.startswith("["):
+            current = None
+            for name in (SETTINGS_SECTION, LEGACY_SETTINGS_SECTION):
+                if line.lower() == f"[{name}]".lower():
+                    current = sections.setdefault(name, {})
+                    break
+        elif current is not None and "=" in line and not line.startswith(("#", ";")):
+            key, value = line.split("=", 1)
+            current[key.strip().lower()] = value.strip()
+    if not sections:
         return {}
 
-    values: dict[str, str] = {}
-    for line in match.group(1).splitlines():
-        if "=" not in line or line.lstrip().startswith(("#", ";")):
-            continue
-        key, value = line.split("=", 1)
-        values[key.strip()] = value.strip()
-    port_text = values.get("ServerPortNumber", "8000")
+    section = SETTINGS_SECTION if SETTINGS_SECTION in sections else LEGACY_SETTINGS_SECTION
+    values = sections[section]
+    port_text = values.get("serverportnumber", "8000")
     return {
+        "section": section,
         "port": int(port_text) if port_text.isdigit() else None,
-        "path": values.get("ServerUrlPath", "/mcp"),
-        "auto_start": values.get("bAutoStartServer", "").lower() == "true",
-        "tool_search": values.get("bEnableToolSearch", "").lower() == "true",
+        "path": values.get("serverurlpath", "/mcp"),
+        "auto_start": values.get("bautostartserver", str(section == SETTINGS_SECTION)).lower() == "true",
+        "tool_search": values.get("benabletoolsearch", "true").lower() == "true",
     }
 
 
@@ -135,11 +144,14 @@ def _parse_latest_log_endpoint(path: Path) -> dict[str, object]:
         launch = launches[-1]
         launch_ports = PORT_ARG_RE.findall(launch.group(1))
         text = text[launch.start():]
-    starts = START_RE.findall(text)
-    listeners = LISTENER_LOG_RE.findall(text)
+    starts = list(START_RE.finditer(text))
+    port, url_path = starts[-1].groups() if starts else (None, None)
+    # Other plugins also create HTTP listeners, sometimes after MCP has started.
+    listeners = [(host, p) for host, p in LISTENER_LOG_RE.findall(text) if p == port]
     return {
-        "launch_ports": [int(port) for port in launch_ports],
-        "start_port": int(starts[-1]) if starts else None,
+        "launch_ports": [int(value) for value in launch_ports],
+        "start_port": int(port) if port else None,
+        "start_path": url_path,
         "listener_host": listeners[-1][0] if listeners else None,
         "listener_port": int(listeners[-1][1]) if listeners else None,
     }
@@ -269,7 +281,12 @@ def inspect_endpoint(
     if len(set(launch_ports)) > 1:
         errors.append("Conflicting MCP port overrides in the latest Editor launch.")
     if not settings:
-        if launch_ports:
+        # A stock 5.9 Editor can inherit every setting without writing a user section.
+        # Require the path-bearing startup message before using those defaults.
+        if log_evidence.get("start_path"):
+            settings = {"port": 8000, "path": "/mcp", "section": None}
+            warnings.append("No user section. Checking Engine defaults and any launch port against the log.")
+        elif launch_ports:
             settings = {"path": "/mcp"}
         else:
             errors.append(f"Unreal MCP settings section was not found in {ini_path}.")
@@ -286,19 +303,24 @@ def inspect_endpoint(
         errors.append(
             f"Latest log start port {log_evidence.get('start_port')} does not match client port {expected_port}."
         )
+    start_path = log_evidence.get("start_path")
+    if start_path is not None and start_path != expected_path:
+        errors.append(f"Latest log URL path {start_path} does not match client path {expected_path}.")
     if expected_port is not None and log_evidence.get("listener_port") != expected_port:
         errors.append(
             f"Latest log listener port {log_evidence.get('listener_port')} does not match client port {expected_port}."
         )
 
+    def matches_host(host: object) -> bool:
+        return host == expected_host or {host, expected_host} <= {"127.0.0.1", "localhost"}
+
+    if expected_host and log_evidence.get("listener_host") and not matches_host(log_evidence["listener_host"]):
+        errors.append("Latest log listener host does not match the client host.")
+
     matching = [
         row
         for row in listener_rows
-        if row["port"] == expected_port
-        and (
-            row["host"] == expected_host
-            or {str(row["host"]), str(expected_host)} <= {"127.0.0.1", "localhost"}
-        )
+        if row["port"] == expected_port and matches_host(row["host"])
     ]
     owner: dict[str, object] | None = None
     if expected_port is not None and not matching:
@@ -315,10 +337,8 @@ def inspect_endpoint(
                 f"(PID {listener['pid']}), not UnrealEditor."
             )
 
-    if not settings.get("auto_start"):
-        warnings.append(
-            "bAutoStartServer is not true; explicit launch arguments are required on restart."
-        )
+    if settings.get("auto_start") is False:
+        warnings.append("Check Auto Start Server or use -ModelContextProtocolStartServer on restart.")
 
     runtime_ready = not errors
     return {
